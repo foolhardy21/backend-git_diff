@@ -130,6 +130,9 @@ ${truncateDiff(diff)}
 
 Review the code changes and write the PR review comment that should be posted under the pull request.
 Focus on correctness bugs, regressions, edge cases, security or performance risks, missing tests, and confusing maintainability issues.
+Keep the review balanced: neither terse nor exhaustive.
+Prefer 1-4 actionable findings. For each finding, use a short markdown bullet with the file or area, the concrete concern, and the recommended fix in 1-3 sentences total.
+Skip speculative future-proofing, broad best-practice advice, praise, and consistency suggestions unless they point to a likely real defect in this diff.
 Do not summarize the PR unless it helps explain a concrete review point.
 Output should be in raw markdown code.
 If there are no meaningful issues, output exactly: No review comments.

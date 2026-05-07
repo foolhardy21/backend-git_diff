@@ -3,6 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import {
   generateChangelogFromWorkflow,
+  generateReviewFromWorkflow,
 } from "./core.js";
 
 dotenv.config();
@@ -16,7 +17,13 @@ async function handleGenerateChangelogFromWorkflow(req, res) {
   return res.status(result.statusCode).json(result.body);
 }
 
+async function handleGenerateReviewFromWorkflow(req, res) {
+  const result = await generateReviewFromWorkflow(req.body || {});
+  return res.status(result.statusCode).json(result.body);
+}
+
 app.post("/api/generate-from-workflow", handleGenerateChangelogFromWorkflow);
+app.post("/api/review-from-workflow", handleGenerateReviewFromWorkflow);
 
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {

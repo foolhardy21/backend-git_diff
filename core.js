@@ -30,7 +30,7 @@ function normalizeMeta(meta = {}) {
   };
 }
 
-async function generateChangelogFromDiff({ diff, meta, style, sections }) {
+async function generateTextWithGemini(prompt, maxOutputTokens = 1000) {
   const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
   const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash-lite";
 
@@ -41,6 +41,53 @@ async function generateChangelogFromDiff({ diff, meta, style, sections }) {
     };
   }
 
+  try {
+    const aiResponse = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": GEMINI_API_KEY,
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: prompt }],
+            },
+          ],
+          generationConfig: {
+            maxOutputTokens,
+          },
+        }),
+      }
+    );
+
+    const aiData = await aiResponse.json();
+    if (!aiResponse.ok) {
+      return {
+        statusCode: 500,
+        body: { error: aiData.error?.message || "Gemini error" },
+      };
+    }
+
+    const text =
+      aiData.candidates?.[0]?.content?.parts
+        ?.map((part) => part.text || "")
+        .join("")
+        .trim() || "";
+
+    return {
+      statusCode: 200,
+      body: { text },
+    };
+  } catch (error) {
+    return { statusCode: 500, body: { error: error.message } };
+  }
+}
+
+async function generateChangelogFromDiff({ diff, meta, style, sections }) {
   const styleDesc = STYLE_DESCRIPTIONS[style] || STYLE_DESCRIPTIONS.keepachangelog;
   const sectionsStr = (sections || []).join(", ");
 
@@ -60,50 +107,42 @@ Only include these sections (skip others entirely): ${sectionsStr}.
 Be slightly descriptive and verbose. Give enough context for each change to make the impact clear in 1-2 sentences or detailed bullets where appropriate. Use past tense. Group related changes. Omit trivial changes, but include meaningful implementation details when they help explain the outcome.
 Output only the changelog markdown, no preamble or explanation.`;
 
-  try {
-    const aiResponse = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": GEMINI_API_KEY,
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [{ text: prompt }],
-            },
-          ],
-          generationConfig: {
-            maxOutputTokens: 1000,
-          },
-        }),
-      }
-    );
+  const result = await generateTextWithGemini(prompt);
+  if (result.statusCode !== 200) return result;
 
-    const aiData = await aiResponse.json();
-    if (!aiResponse.ok) {
-      return {
-        statusCode: 500,
-        body: { error: aiData.error?.message || "Gemini error" },
-      };
-    }
+  return {
+    statusCode: 200,
+    body: { changelog: result.body.text, meta },
+  };
+}
 
-    const changelog =
-      aiData.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text || "")
-        .join("")
-        .trim() || "";
+async function generateReviewFromDiff({ diff, meta }) {
+  const prompt = `You are a senior engineer reviewing a GitHub Pull Request diff.
 
-    return {
-      statusCode: 200,
-      body: { changelog, meta },
-    };
-  } catch (error) {
-    return { statusCode: 500, body: { error: error.message } };
-  }
+PR Title: ${meta.title}
+PR Description: ${meta.body}
+Author: ${meta.author}
+Labels: ${meta.labels}
+Files changed: ${meta.filesChanged} (+${meta.additions} / -${meta.deletions})
+
+Diff:
+${truncateDiff(diff)}
+
+Review the code changes and write the PR review comment that should be posted under the pull request.
+Focus on correctness bugs, regressions, edge cases, security or performance risks, missing tests, and confusing maintainability issues.
+Do not summarize the PR unless it helps explain a concrete review point.
+Use a simple plain-text bullet list.
+Output should be in raw markdown code.
+If there are no meaningful issues, output exactly: No review comments.
+Output only the review comment text, no preamble or explanation.`;
+
+  const result = await generateTextWithGemini(prompt, 1200);
+  if (result.statusCode !== 200) return result;
+
+  return {
+    statusCode: 200,
+    body: { review: result.body.text, meta },
+  };
 }
 
 export async function generateChangelog({
@@ -156,5 +195,21 @@ export async function generateChangelogFromWorkflow({
     meta: normalizeMeta(prMeta),
     style,
     sections,
+  });
+}
+
+export async function generateReviewFromWorkflow({ prDiff, prMeta }) {
+  const diff = prDiff?.trim();
+
+  if (!diff) {
+    return {
+      statusCode: 400,
+      body: { error: "prDiff is required" },
+    };
+  }
+
+  return generateReviewFromDiff({
+    diff,
+    meta: normalizeMeta(prMeta),
   });
 }
